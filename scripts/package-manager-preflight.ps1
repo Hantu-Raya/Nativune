@@ -25,12 +25,15 @@ $selfCheckCases = @(
     @{ Name = 'rejected exact package'; Kind = 'state'; Input = @{ Store = 'chocolatey'; TargetPackage = @{ Version = '0.1.39'; IsApproved = $false; PackageStatus = 'Rejected' } }; Expected = 'throw' }
     @{ Name = 'unrecognized exact status'; Kind = 'state'; Input = @{ Store = 'chocolatey'; TargetPackage = @{ Version = '0.1.39'; IsApproved = $false; PackageStatus = 'Unknown' } }; Expected = 'throw' }
     @{ Name = 'wrong exact version'; Kind = 'state'; Input = @{ Store = 'chocolatey'; TargetPackage = @{ Version = '0.1.390'; IsApproved = $true; PackageStatus = 'Approved' } }; Expected = 'throw' }
-    @{ Name = 'initial submission absent'; Kind = 'state'; Input = @{}; Expected = 'throw' }
+    @{ Name = 'initial submission absent'; Kind = 'state'; Input = @{}; Expected = 'attention-needed' }
+    @{ Name = 'chocolatey initial rejected'; Kind = 'state'; Input = @{ Store = 'chocolatey' }; Expected = 'attention-needed' }
     @{ Name = 'HTTP 200 present'; Kind = 'http'; Input = 200; Expected = 'present' }
     @{ Name = 'only HTTP 404 missing'; Kind = 'http'; Input = 404; Expected = 'missing' }
     @{ Name = 'HTTP 403 fails'; Kind = 'http'; Input = 403; Expected = 'throw' }
     @{ Name = 'HTTP 500 fails'; Kind = 'http'; Input = 500; Expected = 'throw' }
     @{ Name = 'exact version title'; Kind = 'title'; Input = 'Update Nativune.Nativune version 0.1.39'; Expected = $true }
+    @{ Name = 'any version title'; Kind = 'anytitle'; Input = 'New package: Nativune.Nativune version 0.1.43'; Expected = $true }
+    @{ Name = 'other package title'; Kind = 'anytitle'; Input = 'New package: Nativune.NativuneBeta version 0.1.43'; Expected = $false }
     @{ Name = 'version substring is not exact'; Kind = 'title'; Input = 'Update Nativune.Nativune version 0.1.390'; Expected = $false }
     @{ Name = 'complete PR search'; Kind = 'search'; Input = @{ incomplete_results = $false; total_count = 0; items = @() }; Expected = 'complete' }
     @{ Name = 'incomplete PR search fails'; Kind = 'search'; Input = @{ incomplete_results = $true; total_count = 0; items = @() }; Expected = 'throw' }
@@ -44,8 +47,10 @@ function Get-HttpState([int] $StatusCode) {
 }
 
 function Test-VersionTitle([string] $Title, [string] $ExpectedVersion) {
+    # An empty ExpectedVersion accepts any version (used to find a first submission).
     return $Title -match '(?<!\S)Nativune\.Nativune(?!\S)' -and
-        $Title -match ('(?<!\S)' + [regex]::Escape($ExpectedVersion) + '(?!\S)')
+        ([string]::IsNullOrEmpty($ExpectedVersion) -or
+         $Title -match ('(?<!\S)' + [regex]::Escape($ExpectedVersion) + '(?!\S)'))
 }
 
 function Assert-CompleteSearch($Results) {
@@ -76,7 +81,9 @@ function Get-PackageManagerState(
     if ($TargetPrOpen -or $TargetPackage) { return 'submitted-pending' }
     if ($ApprovedVersions.Count -gt 0) { return 'ready' }
     if ($InitialPending) { return 'waiting-first-approval' }
-    throw "$Store has no approved version and its initial submission is missing or requires attention."
+    # No approved version and no open first submission (closed, rejected or never sent). Only the
+    # owner can fix this by resubmitting, so warn instead of failing every scheduled run.
+    return 'attention-needed'
 }
 
 if ($SelfCheck) {
@@ -91,6 +98,7 @@ if ($SelfCheck) {
                 }
                 'http' { $actual = Get-HttpState $case.Input }
                 'title' { $actual = Test-VersionTitle $case.Input '0.1.39' }
+                'anytitle' { $actual = Test-VersionTitle $case.Input '' }
                 'search' { Assert-CompleteSearch $case.Input; $actual = 'complete' }
             }
         } catch {
@@ -185,11 +193,19 @@ if ($Store -eq 'winget') {
     $api = 'https://api.github.com/repos/microsoft/winget-pkgs'
     $content = Get-Resource "$api/contents/manifests/n/Nativune/Nativune?ref=master"
     if ($null -eq $content) {
-        $initialContent = Get-Resource "$api/pulls/442614"
-        if ($null -ne $initialContent) {
-            $initial = $initialContent | ConvertFrom-Json
-            $initialPending = Test-WingetPr $initial '0.1.32'
-            $reviewUrl = 'https://github.com/microsoft/winget-pkgs/pull/442614'
+        # Not in winget yet: look for an open first submission of any version.
+        $reviewUrl = 'https://github.com/microsoft/winget-pkgs/pulls?q=is%3Apr+author%3AHantu-Raya+Nativune.Nativune'
+        $query = [Uri]::EscapeDataString('repo:microsoft/winget-pkgs is:pr is:open author:Hantu-Raya in:title Nativune.Nativune')
+        $search = Get-Resource "https://api.github.com/search/issues?q=$query&per_page=100" | ConvertFrom-Json
+        Assert-CompleteSearch $search
+        foreach ($item in $search.items) {
+            if (-not (Test-VersionTitle $item.title '')) { continue }
+            $pr = Get-Resource "$api/pulls/$($item.number)" | ConvertFrom-Json
+            if (Test-WingetPr $pr '') {
+                $initialPending = $true
+                $reviewUrl = $pr.html_url
+                break
+            }
         }
     } else {
         $directories = @($content | ConvertFrom-Json)
@@ -223,7 +239,7 @@ if ($Store -eq 'winget') {
             if ($initial) {
                 if ($initial.IsApproved) { $approvedVersions = @($initial.Version) }
                 elseif ($initial.PackageStatus -eq 'Submitted') { $initialPending = $true }
-                else { throw 'The initial Chocolatey submission requires attention.' }
+                # Rejected or otherwise closed: the owner must resubmit (attention-needed).
             }
             $reviewUrl = 'https://community.chocolatey.org/packages/nativune/0.1.32'
         }
@@ -234,6 +250,9 @@ $state = Get-PackageManagerState -Store $Store -Version $Version -ApprovedVersio
 if ($env:GITHUB_OUTPUT) { "state=$state" >> $env:GITHUB_OUTPUT }
 if ($state -in 'waiting-first-approval', 'submitted-pending') {
     Write-Output "::warning::$Store $Version is $state; no submission attempted. $reviewUrl"
+}
+if ($state -eq 'attention-needed') {
+    Write-Output "::warning::$Store has no approved version and no open first submission; the owner must submit one. No submission attempted. $reviewUrl"
 }
 if ($env:GITHUB_STEP_SUMMARY) { "- $Store $Version`: $state $reviewUrl" >> $env:GITHUB_STEP_SUMMARY }
 Write-Output $state
