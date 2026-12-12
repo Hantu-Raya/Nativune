@@ -32,7 +32,7 @@ jobs:
       WINGET_TOKEN: ${{ github.event_name != 'pull_request' && secrets.WINGET_TOKEN || '' }}
       CHOCO_API_KEY: ${{ github.event_name != 'pull_request' && secrets.CHOCO_API_KEY || '' }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
 
       - name: Check preflight decisions
         shell: pwsh
@@ -86,7 +86,7 @@ jobs:
           choco pack artifacts/package-managers/chocolatey/nativune/nativune.nuspec --outputdirectory artifacts/package-managers/chocolatey
           if ($LASTEXITCODE -ne 0) { throw 'Chocolatey pack failed.' }
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: package-managers-${{ steps.tag.outputs.version }}
           path: artifacts/package-managers

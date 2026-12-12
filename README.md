@@ -165,6 +165,8 @@ The installer (`Nativune-Setup.exe`) is a self-contained native program, compile
 
 ## Security and privacy model
 
+The [privacy policy](PRIVACY.md) lists everything Nativune sends off your PC, and where.
+
 - **Navigation allow-list.** The main view may only open HTTPS pages on YouTube Music and Google account sign-in hosts. Other navigations and new windows are blocked.
 - **Blocked by default:** file downloads, website permission requests (camera, microphone, location and others) and launches of external URI schemes.
 - **No native bridge.** WebView2 host objects and web messaging are disabled, so page scripts cannot call into the native app.

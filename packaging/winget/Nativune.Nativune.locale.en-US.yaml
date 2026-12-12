@@ -1,4 +1,4 @@
-# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.12.0.schema.json
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.28.0.schema.json
 
 PackageIdentifier: Nativune.Nativune
 PackageVersion: {{VERSION}}
@@ -6,6 +6,7 @@ PackageLocale: en-US
 Publisher: Nativune
 PublisherUrl: https://github.com/Hantu-Raya
 PublisherSupportUrl: https://github.com/Hantu-Raya/Nativune/issues
+PrivacyUrl: https://github.com/Hantu-Raya/Nativune/blob/main/PRIVACY.md
 Author: Hantu-Raya
 PackageName: Nativune
 PackageUrl: https://github.com/Hantu-Raya/Nativune
@@ -25,4 +26,4 @@ Tags:
 - webview2
 ReleaseNotesUrl: https://github.com/Hantu-Raya/Nativune/releases/tag/v{{VERSION}}
 ManifestType: defaultLocale
-ManifestVersion: 1.12.0
+ManifestVersion: 1.28.0
